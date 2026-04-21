@@ -1,0 +1,57 @@
+## Docker Compose override: thêm api-bridge service vào VSS core network.
+## Đặt file này cùng thư mục với docker-compose.yml của VSS core.
+## Run: docker compose -f docker-compose.yml -f docker-compose.override.yml up -d
+
+services:
+  # ─── Custom API Bridge ──────────────────────────────────────────────────────
+  vss-api-bridge:
+    build:
+      context: ./api-bridge
+      dockerfile: Dockerfile
+    container_name: vss-api-bridge
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # VSS Agent endpoint (trong Docker network)
+      VSS_AGENT_BASE_URL: http://vss-agent:8000
+      # VST endpoint (trong Docker network)
+      VST_BASE_URL: http://vst:30888
+      # CORS cho frontend
+      CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000,http://vss-frontend:3000"
+      DEBUG: "false"
+    volumes:
+      - ./api-bridge/static:/app/static
+    networks:
+      - vss-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - vss-agent
+
+  # ─── Custom Frontend ─────────────────────────────────────────────────────────
+  vss-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vss-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ""  # Empty = dùng Next.js rewrites
+      # Trong container, gọi thẳng api-bridge
+      API_BRIDGE_INTERNAL_URL: http://vss-api-bridge:8080
+    networks:
+      - vss-network
+    depends_on:
+      - vss-api-bridge
+
+networks:
+  vss-network:
+    external: true
+    name: vss_default  # Tên network của VSS core docker compose
